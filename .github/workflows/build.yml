@@ -60,13 +60,19 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $tag = $env:GITHUB_REF_NAME
           $assets = 'dist\StartWechatTray-win-x64.zip','dist\StartWechatTray-win-x64.zip.sha256'
+          $ErrorActionPreference = 'SilentlyContinue'
           & gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
-          if ($LASTEXITCODE -eq 0) {
-              & gh release upload $tag @assets --repo $env:GITHUB_REPOSITORY --clobber
+          $releaseExists = $LASTEXITCODE -eq 0
+          $ErrorActionPreference = 'Continue'
+
+          if ($releaseExists) {
+              & gh release upload $tag @assets --repo $env:GITHUB_REPOSITORY --clobber 2>&1 | ForEach-Object { Write-Host $_ }
           }
           else {
-              & gh release create $tag @assets --repo $env:GITHUB_REPOSITORY --title "Start WeChat Tray $tag" --generate-notes
+              & gh release create $tag @assets --repo $env:GITHUB_REPOSITORY --title "Start WeChat Tray $tag" --generate-notes 2>&1 | ForEach-Object { Write-Host $_ }
           }
-          if ($LASTEXITCODE -ne 0) {
-              throw "GitHub release failed with exit code $LASTEXITCODE"
+          $releaseExitCode = $LASTEXITCODE
+          $ErrorActionPreference = 'Stop'
+          if ($releaseExitCode -ne 0) {
+              throw "GitHub release failed with exit code $releaseExitCode"
           }
