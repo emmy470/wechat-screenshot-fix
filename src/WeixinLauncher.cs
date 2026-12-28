@@ -2,14 +2,22 @@ using System;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
+using System.Security;
 
 namespace StartWechatTray
 {
     internal interface IWeixinLauncher
     {
-        bool IsRunning();
-
+        WeixinState GetState();
         LaunchResult Launch();
+    }
+
+    internal enum WeixinState
+    {
+        Stopped,
+        Running,
+        Unknown
     }
 
     internal enum LaunchOutcome
@@ -23,59 +31,39 @@ namespace StartWechatTray
 
     internal sealed class LaunchResult
     {
-        internal LaunchResult(LaunchOutcome outcome, string executablePath, string errorMessage)
+        internal LaunchResult(LaunchOutcome outcome, string errorMessage = null)
         {
             Outcome = outcome;
-            ExecutablePath = executablePath;
             ErrorMessage = errorMessage;
         }
 
         internal LaunchOutcome Outcome { get; private set; }
-
-        internal string ExecutablePath { get; private set; }
-
         internal string ErrorMessage { get; private set; }
     }
 
     internal sealed class WeixinLauncher : IWeixinLauncher
     {
-        private const string ProcessName = "Weixin";
         private readonly string explicitPath;
-        private readonly WeixinLocator locator;
         private readonly Func<bool> runningProbe;
 
-        internal WeixinLauncher(string explicitPath, WeixinLocator locator)
-            : this(explicitPath, locator, null)
-        {
-        }
-
-        internal WeixinLauncher(string explicitPath, WeixinLocator locator, Func<bool> runningProbe)
+        internal WeixinLauncher(string explicitPath, Func<bool> runningProbe = null)
         {
             this.explicitPath = explicitPath;
-            this.locator = locator;
-            this.runningProbe = runningProbe;
+            this.runningProbe = runningProbe ?? IsRunningInCurrentSession;
         }
 
-        public bool IsRunning()
+        private static bool IsRunningInCurrentSession()
         {
-            if (runningProbe != null)
+            int sessionId;
+            using (Process current = Process.GetCurrentProcess())
             {
-                return runningProbe();
+                sessionId = current.SessionId;
             }
 
-            Process[] processes;
+            Process[] processes = Process.GetProcessesByName("Weixin");
             try
             {
-                processes = Process.GetProcessesByName(ProcessName);
-            }
-            catch (InvalidOperationException)
-            {
-                return false;
-            }
-
-            try
-            {
-                return processes.Length > 0;
+                return processes.Any(process => process.SessionId == sessionId);
             }
             finally
             {
@@ -86,79 +74,95 @@ namespace StartWechatTray
             }
         }
 
-        public LaunchResult Launch()
+        public WeixinState GetState()
         {
-            if (IsRunning())
-            {
-                return new LaunchResult(LaunchOutcome.AlreadyRunning, null, null);
-            }
-
-            string executablePath = null;
-            if (explicitPath != null)
-            {
-                if (!WeixinLocator.TryNormalizeExecutablePath(explicitPath, out executablePath))
-                {
-                    return new LaunchResult(
-                        LaunchOutcome.InvalidPath,
-                        null,
-                        "指定的微信程序无效：\r\n" + explicitPath +
-                        "\r\n\r\n请确认路径存在，且文件名是 Weixin.exe。\r\n" +
-                        "也可以通过 START_WECHAT_TRAY_WEIXIN 环境变量指定安装路径。");
-                }
-            }
-            else
-            {
-                try
-                {
-                    if (!locator.TryFind(out executablePath))
-                    {
-                        return new LaunchResult(
-                            LaunchOutcome.NotFound,
-                            null,
-                            "没有找到已安装的微信 4.x（Weixin.exe）。\r\n\r\n" +
-                            "请先安装微信，或带 --wechat 参数启动本应用并指定 Weixin.exe 的完整路径。\r\n" +
-                            "程序会继续留在托盘，可右键退出。");
-                    }
-                }
-                catch (Exception exception)
-                {
-                    return new LaunchResult(
-                        LaunchOutcome.Failed,
-                        null,
-                        "查找微信安装位置时出错：\r\n" + exception.Message);
-                }
-            }
-
             try
             {
-                ProcessStartInfo startInfo = new ProcessStartInfo();
-                startInfo.FileName = executablePath;
-                startInfo.WorkingDirectory = Path.GetDirectoryName(executablePath);
-                startInfo.UseShellExecute = true;
+                return runningProbe() ? WeixinState.Running : WeixinState.Stopped;
+            }
+            catch (InvalidOperationException)
+            {
+                return WeixinState.Unknown;
+            }
+            catch (Win32Exception)
+            {
+                return WeixinState.Unknown;
+            }
+            catch (SecurityException)
+            {
+                return WeixinState.Unknown;
+            }
+        }
 
-                Process process = Process.Start(startInfo);
-                if (process == null)
+        private LaunchResult CheckRunning()
+        {
+            switch (GetState())
+            {
+                case WeixinState.Running:
+                    return new LaunchResult(LaunchOutcome.AlreadyRunning);
+                case WeixinState.Unknown:
+                    return new LaunchResult(LaunchOutcome.Failed,
+                        "暂时无法确认当前登录会话的微信状态。请稍后从托盘重试。");
+                default:
+                    return null;
+            }
+        }
+
+        public LaunchResult Launch()
+        {
+            LaunchResult existing = CheckRunning();
+            if (existing != null)
+            {
+                return existing;
+            }
+
+            string executablePath = explicitPath == null
+                ? WeixinLocator.Find()
+                : WeixinLocator.ResolveFile(explicitPath);
+
+            if (executablePath == null)
+            {
+                if (explicitPath != null)
                 {
-                    return new LaunchResult(
-                        LaunchOutcome.Failed,
-                        executablePath,
-                        "Windows 没有返回已启动的微信进程。\r\n\r\n" + executablePath);
+                    return new LaunchResult(LaunchOutcome.InvalidPath,
+                        "指定的微信路径无效。\r\n" + explicitPath +
+                        "\r\n\r\n请确认文件名为 Weixin.exe。更改启动参数或环境变量后，请先退出托盘程序再重新运行。");
                 }
 
-                process.Dispose();
-                return new LaunchResult(LaunchOutcome.Started, executablePath, null);
+                return new LaunchResult(LaunchOutcome.NotFound,
+                    "未找到微信。请安装微信后从托盘重试，或退出托盘程序后使用 --wechat 指定 Weixin.exe 的完整路径。");
+            }
+
+            return CheckRunning() ?? Start(executablePath);
+        }
+
+        private static LaunchResult Start(string executablePath)
+        {
+            try
+            {
+                ProcessStartInfo startInfo = new ProcessStartInfo(executablePath)
+                {
+                    WorkingDirectory = Path.GetDirectoryName(executablePath),
+                    UseShellExecute = false
+                };
+
+                using (Process process = Process.Start(startInfo))
+                {
+                    if (process == null)
+                    {
+                        return new LaunchResult(LaunchOutcome.Failed, "Windows 未返回微信启动结果。\r\n" + executablePath);
+                    }
+                }
+
+                return new LaunchResult(LaunchOutcome.Started);
             }
             catch (Exception exception)
             {
-                if (exception is Win32Exception ||
-                    exception is InvalidOperationException ||
-                    exception is FileNotFoundException ||
-                    exception is UnauthorizedAccessException)
+                if (exception is Win32Exception || exception is InvalidOperationException ||
+                    exception is IOException || exception is UnauthorizedAccessException || exception is SecurityException)
                 {
-                    return new LaunchResult(
-                        LaunchOutcome.Failed,
-                        executablePath,
-                        "启动微信失败：\r\n" + exception.Message + "\r\n\r\n" + executablePath);
+                    return new LaunchResult(LaunchOutcome.Failed,
+                        "微信启动失败。\r\n" + exception.Message + "\r\n\r\n" + executablePath);
                 }
 
                 throw;

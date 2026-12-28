@@ -2,109 +2,73 @@ name: Windows Build
 
 on:
   push:
-    branches:
-      - main
-    tags:
-      - "v*"
+    branches: [main]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
     runs-on: windows-latest
     steps:
-      - name: Check out source
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Build and test
         shell: powershell
-        run: .\build.ps1
-
-      - name: Prepare standalone release asset
-        shell: powershell
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $source = @(Get-ChildItem -LiteralPath 'dist' -Filter '*.exe' -File)
-          if ($source.Count -ne 1) {
-              throw "Expected one built executable, found $($source.Count)."
-          }
-          $releaseName = 'JietuYincangQuxiaoChengxu.exe'
-          $target = Join-Path 'dist' $releaseName
-          $oldChecksum = $source[0].FullName + '.sha256'
-          if ($source[0].FullName -ne (Join-Path (Get-Location) $target)) {
-              Move-Item -LiteralPath $source[0].FullName -Destination $target
-              if (Test-Path -LiteralPath $oldChecksum) {
-                  Remove-Item -LiteralPath $oldChecksum -Force
-              }
-          }
-          $hash = (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLowerInvariant()
-          $checksumText = $hash + '  ' + $releaseName + "`n"
-          [System.IO.File]::WriteAllText(
-              (Join-Path (Get-Location) ($target + '.sha256')),
-              $checksumText,
-              (New-Object System.Text.UTF8Encoding($false))
-          )
-          Write-Host "Prepared release asset: $releaseName"
+        run: .\build.ps1 -ForRelease
 
       - name: Verify standalone executable and checksum
         shell: powershell
         run: |
-          $ErrorActionPreference = 'Stop'
-          $executables = @(Get-ChildItem -LiteralPath 'dist' -Filter '*.exe' -File)
-          if ($executables.Count -ne 1) {
-              throw "Expected one executable, found $($executables.Count)."
+          $files = @(Get-ChildItem -LiteralPath dist -File)
+          $executable = Get-Item -LiteralPath 'dist\JietuYincangQuxiaoChengxu.exe'
+          $checksum = Get-Content -Raw -Encoding UTF8 -LiteralPath ($executable.FullName + '.sha256')
+          $hash = (Get-FileHash -LiteralPath $executable.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($files.Count -ne 2 -or $checksum.Trim() -cne ($hash + '  ' + $executable.Name)) {
+              throw 'Expected one executable with a matching SHA-256 file.'
           }
-          $executable = $executables[0]
-          $checksumPath = $executable.FullName + '.sha256'
-          $checksums = @(Get-ChildItem -LiteralPath 'dist' -Filter '*.sha256' -File)
-          if ($checksums.Count -ne 1 -or $checksums[0].FullName -ne $checksumPath) {
-              throw 'Expected exactly one matching checksum file.'
-          }
-          $recorded = (Get-Content -Raw -Encoding UTF8 -LiteralPath $checksumPath).Trim()
-          $parts = $recorded -split '\s+', 2
-          $actual = (Get-FileHash -LiteralPath $executable.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($parts.Count -ne 2 -or $parts[0] -cne $actual -or $parts[1] -cne $executable.Name) {
-              throw 'Standalone artifact checksum verification failed.'
-          }
-          Write-Host "Verified: $($executable.Name) ($($executable.Length) bytes)"
 
-      - name: Upload build artifact
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: SingleExe-win-x64
           path: |
             dist/*.exe
-            dist/*.sha256
+            dist/*.exe.sha256
           if-no-files-found: error
 
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: SingleExe-win-x64
+          path: dist
+
       - name: Publish tagged release
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: powershell
+        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          $ErrorActionPreference = 'Stop'
           $tag = $env:GITHUB_REF_NAME
-          $executable = Get-ChildItem -LiteralPath 'dist' -Filter '*.exe' -File | Select-Object -First 1
-          $productCodePoints = @(0x622A, 0x56FE, 0x9690, 0x85CF, 0x53D6, 0x6D88, 0x7A0B, 0x5E8F)
-          $productName = -join ($productCodePoints | ForEach-Object { [char]$_ })
+          $executable = Get-Item -LiteralPath 'dist\JietuYincangQuxiaoChengxu.exe'
           $assets = $executable.FullName, ($executable.FullName + '.sha256')
-          $ErrorActionPreference = 'SilentlyContinue'
-          & gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
-          $releaseExists = $LASTEXITCODE -eq 0
-          $ErrorActionPreference = 'Continue'
-
-          if ($releaseExists) {
-              & gh release upload $tag @assets --repo $env:GITHUB_REPOSITORY --clobber 2>&1 | ForEach-Object { Write-Host $_ }
+          $title = $executable.VersionInfo.ProductName + ' ' + $tag
+          gh release view $tag --json tagName 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) {
+              gh release upload $tag @assets --clobber
+          } else {
+              gh release create $tag @assets --verify-tag --title $title --generate-notes
           }
-          else {
-              & gh release create $tag @assets --repo $env:GITHUB_REPOSITORY --title "$productName $tag" --generate-notes 2>&1 | ForEach-Object { Write-Host $_ }
-          }
-          $releaseExitCode = $LASTEXITCODE
-          $ErrorActionPreference = 'Stop'
-          if ($releaseExitCode -ne 0) {
-              throw "GitHub release failed with exit code $releaseExitCode"
+          if ($LASTEXITCODE -ne 0) {
+              throw "GitHub release failed with exit code $LASTEXITCODE"
           }

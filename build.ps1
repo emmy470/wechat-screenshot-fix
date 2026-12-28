@@ -1,63 +1,95 @@
 [CmdletBinding()]
 param(
-    [switch]$SkipTests
+    [switch]$SkipTests,
+    [switch]$ForRelease
 )
 
 $ErrorActionPreference = 'Stop'
-$projectRoot = $PSScriptRoot
 $compilerCandidates = @(
     (Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'),
     (Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\csc.exe')
 )
 $compiler = $compilerCandidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
-
 if (-not $compiler) {
     throw 'csc.exe from .NET Framework 4.x was not found. Run this on Windows 10/11 x64.'
 }
 
-$iconPath = Join-Path $projectRoot 'assets\app.ico'
+$iconPath = Join-Path $PSScriptRoot 'assets\app.ico'
 if (-not (Test-Path -LiteralPath $iconPath)) {
-    & (Join-Path $projectRoot 'tools\New-AppIcon.ps1') -OutputPath $iconPath
+    & (Join-Path $PSScriptRoot 'tools\New-AppIcon.ps1') -OutputPath $iconPath
 }
 
-$outputDirectory = Join-Path $projectRoot 'dist'
-$productCodePoints = @(0x622A, 0x56FE, 0x9690, 0x85CF, 0x53D6, 0x6D88, 0x7A0B, 0x5E8F)
-$productName = -join ($productCodePoints | ForEach-Object { [char]$_ })
-$outputPath = Join-Path $outputDirectory ($productName + '.exe')
-New-Item -ItemType Directory -Path $outputDirectory -Force | Out-Null
-
-$sourceFiles = Get-ChildItem -LiteralPath (Join-Path $projectRoot 'src') -Filter '*.cs' |
-    Sort-Object Name |
-    ForEach-Object { $_.FullName }
-
+$sourceFiles = Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'src') -Filter '*.cs' -File |
+    Sort-Object Name | ForEach-Object { $_.FullName }
+$outputDirectory = Join-Path $PSScriptRoot 'dist'
+$staging = Join-Path $outputDirectory ('.build-' + [Guid]::NewGuid().ToString('N'))
+$binary = Join-Path $staging 'JietuYincangQuxiaoChengxu.exe'
 $compilerArguments = @(
-    '/nologo',
-    '/target:winexe',
-    '/platform:x64',
-    '/optimize+',
-    '/warnaserror+',
-    '/codepage:65001',
+    '/nologo', '/target:winexe', '/platform:x64', '/optimize+', '/warnaserror+', '/codepage:65001',
     ('/win32icon:' + $iconPath),
-    ('/win32manifest:' + (Join-Path $projectRoot 'src\app.manifest')),
-    ('/out:' + $outputPath),
-    '/reference:System.dll',
-    '/reference:System.Drawing.dll',
-    '/reference:System.Windows.Forms.dll'
+    ('/win32manifest:' + (Join-Path $PSScriptRoot 'src\app.manifest')),
+    ('/resource:' + (Join-Path $PSScriptRoot 'LICENSE')),
+    ('/out:' + $binary),
+    '/reference:System.dll', '/reference:System.Drawing.dll', '/reference:System.Windows.Forms.dll'
 ) + $sourceFiles
 
-& $compiler @compilerArguments
-if ($LASTEXITCODE -ne 0) {
-    throw "Compilation failed. csc.exe exit code: $LASTEXITCODE"
+function Publish-Build([string]$Source, [string]$Target) {
+    $backups = @{}
+    $published = @()
+    try {
+        foreach ($suffix in '.sha256', '') {
+            $destination = $Target + $suffix
+            if ([IO.File]::Exists($destination)) {
+                $backup = $Source + $suffix + '.previous'
+                [IO.File]::Move($destination, $backup)
+                $backups[$destination] = $backup
+            }
+            [IO.File]::Move($Source + $suffix, $destination)
+            $published += $destination
+        }
+    } catch {
+        foreach ($destination in $published) {
+            [IO.File]::Delete($destination)
+        }
+        foreach ($destination in $backups.Keys) {
+            [IO.File]::Move($backups[$destination], $destination)
+        }
+        throw
+    }
 }
 
-$artifact = Get-Item -LiteralPath $outputPath
-$hash = Get-FileHash -LiteralPath $outputPath -Algorithm SHA256
-$checksumPath = $outputPath + '.sha256'
-$checksumText = $hash.Hash.ToLowerInvariant() + '  ' + $artifact.Name + "`n"
-[System.IO.File]::WriteAllText($checksumPath, $checksumText, (New-Object System.Text.UTF8Encoding($false)))
-Write-Host ("Built: {0} ({1} bytes)" -f $artifact.FullName, $artifact.Length)
-Write-Host ("SHA-256: {0}" -f $hash.Hash)
+New-Item -ItemType Directory -Path $staging -Force | Out-Null
+try {
+    & $compiler @compilerArguments
+    if ($LASTEXITCODE -ne 0) {
+        throw "Compilation failed. csc.exe exit code: $LASTEXITCODE"
+    }
 
-if (-not $SkipTests) {
-    & (Join-Path $projectRoot 'tests\run-tests.ps1')
+    if (-not $SkipTests) {
+        & (Join-Path $PSScriptRoot 'tests\run-tests.ps1')
+    }
+
+    $artifact = Get-Item -LiteralPath $binary
+    $size = $artifact.Length
+    $fileName = if ($ForRelease) { $artifact.Name } else { $artifact.VersionInfo.ProductName + '.exe' }
+    $outputPath = Join-Path $outputDirectory $fileName
+    $hash = (Get-FileHash -LiteralPath $binary -Algorithm SHA256).Hash.ToLowerInvariant()
+    $checksum = $hash + '  ' + $fileName + [char]10
+    [IO.File]::WriteAllText($binary + '.sha256', $checksum, [Text.UTF8Encoding]::new($false))
+
+    $lockPath = Join-Path $outputDirectory '.publish.lock'
+    $publishLock = [IO.FileStream]::new($lockPath, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::Write,
+        [IO.FileShare]::None, 4096, [IO.FileOptions]::DeleteOnClose)
+    try {
+        Publish-Build $binary $outputPath
+    } finally {
+        $publishLock.Dispose()
+    }
+    Write-Host ("Built: {0} ({1} bytes)" -f $outputPath, $size)
+    Write-Host ("SHA-256: {0}" -f $hash)
+} finally {
+    $resolved = (Resolve-Path -LiteralPath $staging).Path
+    if ([IO.Path]::GetDirectoryName($resolved) -eq $outputDirectory) {
+        Remove-Item -LiteralPath $resolved -Recurse -Force
+    }
 }

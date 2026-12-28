@@ -1,130 +1,53 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
+using System.Security;
 using Microsoft.Win32;
 
 namespace StartWechatTray
 {
-    internal sealed class WeixinLocator
+    internal static class WeixinLocator
     {
         private const string ExecutableName = "Weixin.exe";
+        private const string WindowsKeys = @"Software\Microsoft\Windows\CurrentVersion\";
+        private static readonly RegistryHive[] Hives = { RegistryHive.CurrentUser, RegistryHive.LocalMachine };
+        private static readonly RegistryView[] Views = { RegistryView.Registry64, RegistryView.Registry32 };
 
-        private static readonly RegistryHive[] UninstallHives =
+        internal static string Find()
         {
-            RegistryHive.CurrentUser,
-            RegistryHive.LocalMachine
-        };
-
-        private static readonly RegistryView[] UninstallViews =
-        {
-            RegistryView.Registry64,
-            RegistryView.Registry32
-        };
-
-        internal bool TryFind(out string executablePath)
-        {
-            executablePath = null;
-            HashSet<string> checkedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-            foreach (RegistryHive hive in UninstallHives)
-            {
-                foreach (RegistryView view in UninstallViews)
-                {
-                    string appPath = ReadAppPath(hive, view);
-                    if (IsCandidate(appPath) && checkedPaths.Add(appPath))
-                    {
-                        executablePath = appPath;
-                        return true;
-                    }
-                }
-            }
-
-            foreach (RegistryHive hive in UninstallHives)
-            {
-                foreach (RegistryView view in UninstallViews)
-                {
-                    foreach (string candidate in ReadUninstallCandidates(hive, view))
-                    {
-                        if (IsCandidate(candidate) && checkedPaths.Add(candidate))
-                        {
-                            executablePath = candidate;
-                            return true;
-                        }
-                    }
-                }
-            }
-
-            foreach (string directory in GetCommonInstallDirectories())
-            {
-                string candidate = SafeCombine(directory, "Tencent", "Weixin", ExecutableName);
-                if (IsCandidate(candidate) && checkedPaths.Add(candidate))
-                {
-                    executablePath = candidate;
-                    return true;
-                }
-            }
-
-            return false;
+            return SearchRegistry(WindowsKeys + @"App Paths\" + ExecutableName,
+                    key => ResolveFile(key.GetValue(null) as string, automatic: true))
+                ?? SearchRegistry(@"Software\Tencent\Weixin",
+                    key => ResolveDirectory(key.GetValue("InstallPath") as string))
+                ?? SearchRegistry(WindowsKeys + "Uninstall", SearchUninstallEntries)
+                ?? FindInProgramFolders();
         }
 
-        internal static bool TryNormalizeExecutablePath(string path, out string normalizedPath)
+        internal static string ResolveFile(string value, bool automatic = false)
         {
-            normalizedPath = null;
-            if (string.IsNullOrWhiteSpace(path))
+            if (string.IsNullOrWhiteSpace(value))
             {
-                return false;
+                return null;
             }
 
             try
             {
-                string trimmed = path.Trim().Trim('"');
-                string fullPath = Path.GetFullPath(trimmed);
-                if (!Path.GetFileName(fullPath).Equals(ExecutableName, StringComparison.OrdinalIgnoreCase))
+                string path = Environment.ExpandEnvironmentVariables(value.Trim().Trim('"'));
+                if (automatic && !IsDrivePath(path))
                 {
-                    return false;
+                    return null;
                 }
 
-                if (!File.Exists(fullPath))
+                if (!string.Equals(Path.GetFileName(path), ExecutableName, StringComparison.OrdinalIgnoreCase))
                 {
-                    return false;
+                    return null;
                 }
 
-                normalizedPath = fullPath;
-                return true;
+                string fullPath = Path.GetFullPath(path);
+                return File.Exists(fullPath) ? fullPath : null;
             }
             catch (Exception exception)
             {
-                if (exception is ArgumentException ||
-                    exception is NotSupportedException ||
-                    exception is PathTooLongException ||
-                    exception is System.Security.SecurityException)
-                {
-                    return false;
-                }
-
-                throw;
-            }
-        }
-
-        private static string ReadAppPath(RegistryHive hive, RegistryView view)
-        {
-            try
-            {
-                using (RegistryKey baseKey = RegistryKey.OpenBaseKey(hive, view))
-                using (RegistryKey key = baseKey.OpenSubKey(
-                    @"Software\Microsoft\Windows\CurrentVersion\App Paths\" + ExecutableName))
-                {
-                    if (key == null)
-                    {
-                        return null;
-                    }
-
-                    return key.GetValue(string.Empty) as string;
-                }
-            }
-            catch (Exception exception)
-            {
-                if (IsRegistryReadFailure(exception))
+                if (exception is ArgumentException || exception is NotSupportedException || IsReadFailure(exception))
                 {
                     return null;
                 }
@@ -133,159 +56,141 @@ namespace StartWechatTray
             }
         }
 
-        private static IEnumerable<string> ReadUninstallCandidates(RegistryHive hive, RegistryView view)
+        private static bool IsDrivePath(string path)
         {
-            List<string> candidates = new List<string>();
-            try
-            {
-                using (RegistryKey baseKey = RegistryKey.OpenBaseKey(hive, view))
-                using (RegistryKey uninstall = baseKey.OpenSubKey(
-                    @"Software\Microsoft\Windows\CurrentVersion\Uninstall"))
-                {
-                    if (uninstall == null)
-                    {
-                        return candidates;
-                    }
-
-                    foreach (string subkeyName in uninstall.GetSubKeyNames())
-                    {
-                        try
-                        {
-                            using (RegistryKey entry = uninstall.OpenSubKey(subkeyName))
-                            {
-                                if (entry == null)
-                                {
-                                    continue;
-                                }
-
-                                string displayIcon = entry.GetValue("DisplayIcon") as string;
-                                string iconPath = ExtractExecutablePath(displayIcon);
-                                if (iconPath != null)
-                                {
-                                    candidates.Add(iconPath);
-                                }
-
-                                string installLocation = entry.GetValue("InstallLocation") as string;
-                                if (!string.IsNullOrWhiteSpace(installLocation))
-                                {
-                                    string executablePath = SafeCombine(
-                                        installLocation.Trim().Trim('"'),
-                                        ExecutableName);
-                                    if (executablePath != null)
-                                    {
-                                        candidates.Add(executablePath);
-                                    }
-                                }
-                            }
-                        }
-                        catch (Exception exception)
-                        {
-                            if (!IsRegistryReadFailure(exception))
-                            {
-                                throw;
-                            }
-                        }
-                    }
-                }
-            }
-            catch (Exception exception)
-            {
-                if (!IsRegistryReadFailure(exception))
-                {
-                    throw;
-                }
-            }
-
-            return candidates;
+            return path.Length >= 3 && path[1] == ':' && (path[2] == '\\' || path[2] == '/');
         }
 
-        private static string ExtractExecutablePath(string displayIcon)
+        private static string ResolveDirectory(string value)
         {
-            if (string.IsNullOrWhiteSpace(displayIcon))
+            if (string.IsNullOrWhiteSpace(value))
             {
                 return null;
             }
 
-            string expanded = Environment.ExpandEnvironmentVariables(displayIcon.Trim());
-            if (expanded.StartsWith("\"", StringComparison.Ordinal))
+            string directory = value.Trim().Trim('"').TrimEnd('\\', '/');
+            return ResolveFile(directory + @"\" + ExecutableName, automatic: true);
+        }
+
+        private static string SearchRegistry(string path, Func<RegistryKey, string> find)
+        {
+            foreach (RegistryHive hive in Hives)
             {
-                int closingQuote = expanded.IndexOf('"', 1);
-                return closingQuote > 1 ? expanded.Substring(1, closingQuote - 1) : null;
+                foreach (RegistryView view in Views)
+                {
+                    using (RegistryKey root = RegistryKey.OpenBaseKey(hive, view))
+                    {
+                        string result = ReadKey(root, path, find);
+                        if (result != null)
+                        {
+                            return result;
+                        }
+                    }
+                }
             }
 
-            int executableEnd = expanded.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
-            return executableEnd >= 0 ? expanded.Substring(0, executableEnd + 4) : expanded;
+            return null;
         }
 
-        private static IEnumerable<string> GetCommonInstallDirectories()
+        private static string ReadKey(RegistryKey parent, string name, Func<RegistryKey, string> read)
         {
-            yield return Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-            yield return Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
-            yield return Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        }
-
-        private static string SafeCombine(params string[] parts)
-        {
-            foreach (string part in parts)
+            try
             {
-                if (string.IsNullOrWhiteSpace(part))
+                using (RegistryKey key = parent.OpenSubKey(name))
+                {
+                    return key == null ? null : read(key);
+                }
+            }
+            catch (Exception exception)
+            {
+                if (IsReadFailure(exception))
                 {
                     return null;
-                }
-            }
-
-            try
-            {
-                return Path.GetFullPath(Path.Combine(parts));
-            }
-            catch (ArgumentException)
-            {
-                return null;
-            }
-            catch (NotSupportedException)
-            {
-                return null;
-            }
-            catch (PathTooLongException)
-            {
-                return null;
-            }
-        }
-
-        private static bool IsCandidate(string path)
-        {
-            if (string.IsNullOrWhiteSpace(path))
-            {
-                return false;
-            }
-
-            try
-            {
-                string trimmedPath = path.Trim().Trim('"');
-                return Path.GetFileName(trimmedPath).Equals(ExecutableName, StringComparison.OrdinalIgnoreCase) &&
-                    File.Exists(trimmedPath);
-            }
-            catch (Exception exception)
-            {
-                if (exception is ArgumentException ||
-                    exception is NotSupportedException ||
-                    exception is PathTooLongException ||
-                    exception is System.Security.SecurityException ||
-                    exception is UnauthorizedAccessException ||
-                    exception is IOException)
-                {
-                    return false;
                 }
 
                 throw;
             }
         }
 
-        private static bool IsRegistryReadFailure(Exception exception)
+        private static bool IsReadFailure(Exception exception)
         {
-            return exception is UnauthorizedAccessException ||
-                exception is System.Security.SecurityException ||
-                exception is IOException;
+            return exception is UnauthorizedAccessException || exception is SecurityException || exception is IOException;
+        }
+
+        private static string SearchUninstallEntries(RegistryKey uninstall)
+        {
+            foreach (string name in uninstall.GetSubKeyNames())
+            {
+                string path = ReadKey(uninstall, name, ReadUninstallEntry);
+                if (path != null)
+                {
+                    return path;
+                }
+            }
+
+            return null;
+        }
+
+        private static string ReadUninstallEntry(RegistryKey entry)
+        {
+            string path = ResolveDisplayIcon(entry.GetValue("DisplayIcon") as string);
+            if (path != null)
+            {
+                return path;
+            }
+
+            string name = entry.Name.Substring(entry.Name.LastIndexOf('\\') + 1);
+            if (IsWeixinEntry(name) || IsWeixinEntry(entry.GetValue("DisplayName") as string))
+            {
+                return ResolveDirectory(entry.GetValue("InstallLocation") as string);
+            }
+
+            return null;
+        }
+
+        internal static string ResolveDisplayIcon(string value)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                return null;
+            }
+
+            int separator = value.LastIndexOf(',');
+            int iconIndex;
+            if (separator >= 0 && int.TryParse(value.Substring(separator + 1), out iconIndex))
+            {
+                value = value.Substring(0, separator);
+            }
+
+            return ResolveFile(value, automatic: true);
+        }
+
+        private static bool IsWeixinEntry(string name)
+        {
+            return !string.IsNullOrEmpty(name) &&
+                (name.StartsWith("Weixin", StringComparison.OrdinalIgnoreCase) ||
+                 name.StartsWith("WeChat", StringComparison.OrdinalIgnoreCase) ||
+                 name.StartsWith("微信", StringComparison.Ordinal));
+        }
+
+        private static string FindInProgramFolders()
+        {
+            Environment.SpecialFolder[] folders = {
+                Environment.SpecialFolder.ProgramFiles,
+                Environment.SpecialFolder.ProgramFilesX86,
+                Environment.SpecialFolder.LocalApplicationData
+            };
+
+            foreach (Environment.SpecialFolder folder in folders)
+            {
+                string path = ResolveDirectory(Path.Combine(Environment.GetFolderPath(folder), @"Tencent\Weixin"));
+                if (path != null)
+                {
+                    return path;
+                }
+            }
+
+            return null;
         }
     }
 }

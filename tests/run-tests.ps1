@@ -12,39 +12,37 @@ if (-not $compiler) {
     throw 'csc.exe from .NET Framework 4.x was not found.'
 }
 
-$testDirectory = Join-Path $projectRoot 'tests\bin'
-New-Item -ItemType Directory -Path $testDirectory -Force | Out-Null
+$testRoot = Join-Path $PSScriptRoot 'bin'
+$testDirectory = Join-Path $testRoot ([Guid]::NewGuid().ToString('N'))
 $testExecutable = Join-Path $testDirectory 'SmokeTests.exe'
 $fakeExecutable = Join-Path $testDirectory 'Weixin.exe'
-$sourceFiles = Get-ChildItem -LiteralPath (Join-Path $projectRoot 'src') -Filter '*.cs' |
-    ForEach-Object { $_.FullName }
-$testSource = Join-Path $PSScriptRoot 'SmokeTests.cs'
-$fakeSource = Join-Path $PSScriptRoot 'FakeWeixin.cs'
+$sourceFiles = Get-ChildItem -LiteralPath (Join-Path $projectRoot 'src') -Filter '*.cs' -File |
+    Sort-Object Name | ForEach-Object { $_.FullName }
+$compilerOptions = '/nologo', '/platform:x64', '/warnaserror+', '/codepage:65001'
+$testArguments = @(
+    '/target:exe', '/main:StartWechatTray.Tests.SmokeTests', ('/out:' + $testExecutable),
+    '/reference:System.dll', '/reference:System.Drawing.dll', '/reference:System.Windows.Forms.dll'
+) + $sourceFiles + (Join-Path $PSScriptRoot 'SmokeTests.cs')
 
-& $compiler /nologo /target:exe /platform:x64 /warnaserror+ /codepage:65001 ('/out:' + $fakeExecutable) $fakeSource
-if ($LASTEXITCODE -ne 0) {
-    throw "Fake Weixin compilation failed. csc.exe exit code: $LASTEXITCODE"
-}
+New-Item -ItemType Directory -Path $testDirectory -Force | Out-Null
+try {
+    & $compiler @compilerOptions /target:winexe ('/out:' + $fakeExecutable) (Join-Path $PSScriptRoot 'FakeWeixin.cs')
+    if ($LASTEXITCODE -ne 0) {
+        throw "Fake Weixin compilation failed. csc.exe exit code: $LASTEXITCODE"
+    }
 
-$compilerArguments = @(
-    '/nologo',
-    '/target:exe',
-    '/platform:x64',
-    '/warnaserror+',
-    '/codepage:65001',
-    ('/main:' + 'StartWechatTray.Tests.SmokeTests'),
-    ('/out:' + $testExecutable),
-    '/reference:System.dll',
-    '/reference:System.Drawing.dll',
-    '/reference:System.Windows.Forms.dll'
-) + $sourceFiles + $testSource
+    & $compiler @compilerOptions @testArguments
+    if ($LASTEXITCODE -ne 0) {
+        throw "Test compilation failed. csc.exe exit code: $LASTEXITCODE"
+    }
 
-& $compiler @compilerArguments
-if ($LASTEXITCODE -ne 0) {
-    throw "Test compilation failed. csc.exe exit code: $LASTEXITCODE"
-}
-
-& $testExecutable
-if ($LASTEXITCODE -ne 0) {
-    throw "Smoke tests failed. Exit code: $LASTEXITCODE"
+    & $testExecutable
+    if ($LASTEXITCODE -ne 0) {
+        throw "Smoke tests failed. Exit code: $LASTEXITCODE"
+    }
+} finally {
+    $resolved = (Resolve-Path -LiteralPath $testDirectory).Path
+    if ([IO.Path]::GetDirectoryName($resolved) -eq $testRoot) {
+        Remove-Item -LiteralPath $resolved -Recurse -Force
+    }
 }

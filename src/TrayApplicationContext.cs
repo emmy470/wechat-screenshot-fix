@@ -1,4 +1,5 @@
 using System;
+using System.ComponentModel;
 using System.Drawing;
 using System.Windows.Forms;
 
@@ -6,12 +7,9 @@ namespace StartWechatTray
 {
     internal sealed class TrayApplicationContext : ApplicationContext
     {
-        private const string AppTitle = "截图隐藏取消程序";
         private readonly IWeixinLauncher launcher;
-        private readonly NotifyIcon notifyIcon;
         private readonly ContextMenuStrip trayMenu;
         private readonly ToolStripMenuItem launchItem;
-        private readonly ToolStripMenuItem exitItem;
         private readonly Icon ownedIcon;
         private bool disposed;
 
@@ -24,130 +22,83 @@ namespace StartWechatTray
 
             this.launcher = launcher;
             ownedIcon = TrayIconFactory.Create();
-
+            launchItem = new ToolStripMenuItem("启动微信", null, LaunchItemClick);
             trayMenu = new ContextMenuStrip();
-            launchItem = new ToolStripMenuItem("启动微信");
-            exitItem = new ToolStripMenuItem("退出");
-            launchItem.Click += LaunchItemClick;
-            exitItem.Click += ExitItemClick;
             trayMenu.Items.Add(launchItem);
+            trayMenu.Items.Add("关于与免责声明", null, ShowAbout);
             trayMenu.Items.Add(new ToolStripSeparator());
-            trayMenu.Items.Add(exitItem);
+            trayMenu.Items.Add("退出", null, ExitItemClick);
             trayMenu.Opening += TrayMenuOpening;
 
-            notifyIcon = new NotifyIcon();
-            notifyIcon.Icon = ownedIcon;
-            notifyIcon.Text = AppTitle;
-            notifyIcon.ContextMenuStrip = trayMenu;
-            notifyIcon.Visible = true;
+            TrayIcon = new NotifyIcon
+            {
+                Text = Application.ProductName,
+                Icon = ownedIcon,
+                ContextMenuStrip = trayMenu,
+                Visible = true
+            };
         }
+
+        internal NotifyIcon TrayIcon { get; private set; }
 
         internal void LaunchAtStartup()
         {
-            ShowResult(launcher.Launch(), false);
+            LaunchWeixin(false);
         }
 
-        internal void RequestExit()
+        private void TrayMenuOpening(object sender, CancelEventArgs args)
         {
-            ExitThread();
+            launchItem.Enabled = launcher.GetState() != WeixinState.Running;
         }
 
-        internal string LaunchMenuText
+        private void LaunchItemClick(object sender, EventArgs args)
         {
-            get { return launchItem.Text; }
+            LaunchWeixin(true);
         }
 
-        internal string ApplicationTitle
+        private void LaunchWeixin(bool userInitiated)
         {
-            get { return AppTitle; }
-        }
-
-        internal string ExitMenuText
-        {
-            get { return exitItem.Text; }
-        }
-
-        internal bool IsTrayVisible
-        {
-            get { return !disposed && notifyIcon.Visible; }
-        }
-
-        private void TrayMenuOpening(object sender, System.ComponentModel.CancelEventArgs e)
-        {
-            launchItem.Enabled = !launcher.IsRunning();
-        }
-
-        private void LaunchItemClick(object sender, EventArgs e)
-        {
-            ShowResult(launcher.Launch(), true);
-        }
-
-        private void ExitItemClick(object sender, EventArgs e)
-        {
-            ExitThread();
-        }
-
-        private void ShowResult(LaunchResult result, bool userInitiated)
-        {
-            switch (result.Outcome)
+            LaunchResult result = launcher.Launch();
+            launchItem.Enabled = result.ErrorMessage != null;
+            if (result.ErrorMessage != null)
             {
-                case LaunchOutcome.AlreadyRunning:
-                    launchItem.Enabled = false;
-                    return;
-
-                case LaunchOutcome.Started:
-                    launchItem.Enabled = false;
-                    if (userInitiated)
-                    {
-                        notifyIcon.ShowBalloonTip(
-                            2500,
-                            AppTitle,
-                            "微信已启动，本程序会继续驻留托盘。",
-                            ToolTipIcon.Info);
-                    }
-                    return;
-
-                default:
-                    launchItem.Enabled = !launcher.IsRunning();
-                    MessageBox.Show(
-                        result.ErrorMessage,
-                        AppTitle,
-                        MessageBoxButtons.OK,
-                        MessageBoxIcon.Warning);
-                    return;
+                MessageBox.Show(result.ErrorMessage, Application.ProductName,
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            else if (userInitiated && result.Outcome == LaunchOutcome.Started)
+            {
+                TrayIcon.ShowBalloonTip(2500, Application.ProductName, "已启动微信。", ToolTipIcon.Info);
             }
         }
 
-        protected override void ExitThreadCore()
+        private static void ShowAbout(object sender, EventArgs args)
         {
-            DisposeResources();
-            base.ExitThreadCore();
+            string message = Application.ProductName + "  v" + Application.ProductVersion + "\r\n" +
+                "第三方开源工具，功能限于启动微信和管理托盘。窗口能否出现在截图中由 Windows 和微信决定。\r\n\r\n" +
+                "请在获得授权的设备和账号上使用，遵守适用法律和微信服务协议，尊重他人隐私。\r\n\r\n" +
+                "软件按原样提供。系统或微信更新可能影响兼容性。在适用法律允许的范围内，作者及版权人依 MIT 许可证免于承担担保和赔偿责任。\r\n\r\n" +
+                "MIT License  © 2026 Kingsley";
+            MessageBox.Show(message, "关于与免责声明", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
+        private void ExitItemClick(object sender, EventArgs args)
+        {
+            TrayIcon.Visible = false;
+            ExitThread();
         }
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing)
+            if (disposing && !disposed)
             {
-                DisposeResources();
+                disposed = true;
+                TrayIcon.Visible = false;
+                TrayIcon.Dispose();
+                trayMenu.Dispose();
+                ownedIcon.Dispose();
             }
 
             base.Dispose(disposing);
-        }
-
-        private void DisposeResources()
-        {
-            if (disposed)
-            {
-                return;
-            }
-
-            disposed = true;
-            notifyIcon.Visible = false;
-            notifyIcon.ContextMenuStrip = null;
-            notifyIcon.Icon = null;
-            notifyIcon.Dispose();
-            trayMenu.Dispose();
-            ownedIcon.Dispose();
         }
     }
 }
