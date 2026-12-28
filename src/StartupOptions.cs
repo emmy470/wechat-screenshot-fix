@@ -6,8 +6,8 @@ namespace StartWechatTray
     {
         internal const string Usage =
             "用法：\r\n" +
-            "  StartWechatTray.exe\r\n" +
-            "  StartWechatTray.exe --wechat \"D:\\Apps\\Weixin\\Weixin.exe\"\r\n\r\n" +
+            "  截图隐藏取消程序.exe\r\n" +
+            "  截图隐藏取消程序.exe --wechat \"D:\\Apps\\Weixin\\Weixin.exe\"\r\n\r\n" +
             "不带参数时自动查找已安装的微信 4.x（Weixin.exe）。\r\n" +
             "也可以把安装路径保存为 START_WECHAT_TRAY_WEIXIN 环境变量。";
 

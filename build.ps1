@@ -21,7 +21,9 @@ if (-not (Test-Path -LiteralPath $iconPath)) {
 }
 
 $outputDirectory = Join-Path $projectRoot 'dist'
-$outputPath = Join-Path $outputDirectory 'StartWechatTray.exe'
+$productCodePoints = @(0x622A, 0x56FE, 0x9690, 0x85CF, 0x53D6, 0x6D88, 0x7A0B, 0x5E8F)
+$productName = -join ($productCodePoints | ForEach-Object { [char]$_ })
+$outputPath = Join-Path $outputDirectory ($productName + '.exe')
 New-Item -ItemType Directory -Path $outputDirectory -Force | Out-Null
 
 $sourceFiles = Get-ChildItem -LiteralPath (Join-Path $projectRoot 'src') -Filter '*.cs' |
@@ -50,6 +52,9 @@ if ($LASTEXITCODE -ne 0) {
 
 $artifact = Get-Item -LiteralPath $outputPath
 $hash = Get-FileHash -LiteralPath $outputPath -Algorithm SHA256
+$checksumPath = $outputPath + '.sha256'
+$checksumText = $hash.Hash.ToLowerInvariant() + '  ' + $artifact.Name + "`n"
+[System.IO.File]::WriteAllText($checksumPath, $checksumText, (New-Object System.Text.UTF8Encoding($false)))
 Write-Host ("Built: {0} ({1} bytes)" -f $artifact.FullName, $artifact.Length)
 Write-Host ("SHA-256: {0}" -f $hash.Hash)
 

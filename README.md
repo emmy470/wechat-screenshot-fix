@@ -1,19 +1,20 @@
-# 微信托盘启动器
+# 截图隐藏取消程序
 
-Start WeChat Tray 是一个面向 Windows 10/11 x64 的轻量托盘小工具。用户手动运行后，它会启动桌面版微信 `Weixin.exe`，随后驻留系统托盘，右键即可再次启动微信或退出程序。
+“截图隐藏取消程序”是一个面向 Windows 10/11 x64 的单程序托盘小工具，GitHub 仓库名为 `start_wechat_tray`。用户手动运行唯一的 EXE 后，它会启动桌面版微信 `Weixin.exe`，随后驻留系统托盘，右键即可再次启动微信或退出程序。
 
-仓库提供完整 C# 源码、无需 Python 的构建脚本、自动化测试，以及由 GitHub Actions 构建的免安装发布包。
+仓库提供完整 C# 源码、无需 Python 的构建脚本、自动化测试，以及由 GitHub Actions 构建的免安装单文件程序。
 
 ## 项目范围
 
-当前仓库只实现微信的启动与托盘生命周期管理。它不会修改微信文件，不会打开微信进程进行读写，也不包含进程注入、内存写入、窗口显示亲和性修改、截屏采集或自动化控制功能。
+项目中文名是“截图隐藏取消程序”。当前仓库实际实现的功能限于微信的启动与托盘生命周期管理。它不会修改微信文件，不会打开微信进程进行读写，不包含进程注入、内存写入、窗口显示亲和性修改、DWM 标志修改、截屏采集或自动化控制功能。当前版本无法取消 Windows 的截屏隐藏，也无法绕过微信的截屏或自动化防护。
 
 本项目使用自己的绿色播放图标，不分发微信程序、微信图标或腾讯的任何组件。
 
 ## 功能
 
-- **免 Python 运行**：成品为单个 `StartWechatTray.exe`，不需要安装 Python、Node.js、Visual Studio 或 .NET SDK。
-- **手动启动**：双击 EXE，或通过 `run.vbs` 无控制台窗口启动。
+- **单程序运行**：成品只有 `截图隐藏取消程序.exe`，一次双击同时完成环境启动和托盘驻留，不需要搭配 VBS、批处理或其他运行组件。
+- **免 Python 运行**：不需要安装 Python、Node.js、Visual Studio 或 .NET SDK。
+- **手动启动**：双击 EXE 即可，不弹出控制台窗口。
 - **识别已运行的微信**：发现 `Weixin.exe` 进程已存在时直接复用现有实例，不重复拉起进程。
 - **自动定位安装位置**：微信未运行时，可从注册表和常见安装目录查找 `Weixin.exe`。
 - **显式指定路径**：支持 `--wechat` 参数和 `START_WECHAT_TRAY_WEIXIN` 环境变量，适合安装在自定义目录的电脑。
@@ -24,22 +25,30 @@ Start WeChat Tray 是一个面向 Windows 10/11 x64 的轻量托盘小工具。�
 
 ## 下载与使用
 
-### 发布包
+### 下载单程序
 
-从本仓库的 [Releases](https://github.com/emmy470/start_wechat_tray/releases) 下载 `StartWechatTray-win-x64.zip`，解压后双击以下任一文件。
+从本仓库的 [Releases](https://github.com/emmy470/start_wechat_tray/releases) 下载最新的 `截图隐藏取消程序.exe`，保存后直接双击运行，不需要解压或安装。
 
-| 文件 | 用途 |
+| 发布资源 | 用途 |
 | --- | --- |
-| `StartWechatTray.exe` | 直接启动应用，适合固定到开始菜单或手动创建快捷方式 |
-| `run.vbs` | 以隐藏窗口方式启动同目录的 EXE，不弹出命令行窗口 |
+| `截图隐藏取消程序.exe` | 唯一运行程序，可放到任意本地目录、固定到开始菜单或创建快捷方式 |
+| `截图隐藏取消程序.exe.sha256` | 可选的完整性校验文本，供下载后核对，不需要运行 |
 
-发布包同时提供 `.sha256` 校验文件。发布包尚未进行代码签名，下载后 Windows 可能显示“未知发布者”。可在确认 SHA-256 一致后选择继续运行，或按下方步骤从源码自行构建。
+程序尚未进行代码签名，下载后 Windows 可能显示“未知发布者”。可在确认 SHA-256 一致后选择继续运行，或按下方步骤从源码自行构建。
+
+在 PowerShell 中核对下载文件：
+
+```powershell
+$file = '.\截图隐藏取消程序.exe'
+$expected = (Get-Content -Raw -Encoding UTF8 -LiteralPath ($file + '.sha256')).Split()[0]
+(Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant() -eq $expected
+```
 
 应用只在你双击它时运行。它不会添加开机启动项、计划任务或系统服务。
 
 ### 托盘操作
 
-1. 手动运行 `StartWechatTray.exe` 或 `run.vbs`。
+1. 手动运行 `截图隐藏取消程序.exe`。
 2. 如果微信尚未运行，程序会查找并启动 `Weixin.exe`，然后继续显示托盘图标。
 3. 图标右键菜单包含“启动微信”和“退出”。微信已在运行时，“启动微信”显示为不可用。
 4. 微信后来退出时，再次打开右键菜单会重新检查进程状态，此时可点击“启动微信”。
@@ -53,17 +62,17 @@ Start WeChat Tray 是一个面向 Windows 10/11 x64 的轻量托盘小工具。�
 
 ```powershell
 # 直接指定，适用于本次启动
-.\StartWechatTray.exe --wechat "D:\Apps\Tencent\Weixin\Weixin.exe"
+& '.\截图隐藏取消程序.exe' --wechat "D:\Apps\Tencent\Weixin\Weixin.exe"
 
 # 也可以使用等号形式
-.\StartWechatTray.exe --wechat="D:\Apps\Tencent\Weixin\Weixin.exe"
+& '.\截图隐藏取消程序.exe' '--wechat=D:\Apps\Tencent\Weixin\Weixin.exe'
 
 # 仅当前 PowerShell 会话有效的环境变量
 $env:START_WECHAT_TRAY_WEIXIN = "D:\Apps\Tencent\Weixin\Weixin.exe"
-.\StartWechatTray.exe
+& '.\截图隐藏取消程序.exe'
 ```
 
-需要让 `run.vbs` 也使用自定义路径时，可设置当前用户的环境变量，随后重新启动资源管理器或重新登录 Windows。
+需要让以后双击 EXE 也使用自定义路径时，可设置当前用户的环境变量，随后重新开始运行程序。
 
 ```powershell
 [Environment]::SetEnvironmentVariable(
@@ -99,10 +108,10 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 
 1. 使用系统 `csc.exe` 以 x64、优化和警告视为错误的配置编译源码。
 2. 若缺少 `assets\app.ico`，使用 Windows 自带的 `System.Drawing` 重新生成多尺寸图标。
-3. 将成品输出到 `dist\StartWechatTray.exe`。
+3. 将唯一运行成品输出到 `dist\截图隐藏取消程序.exe`，并生成同名的 `.sha256` 校验文件。
 4. 编译并运行冒烟测试。仅构建时可加 `-SkipTests`。
 
-构建过程不调用 Python、npm、NuGet 或外部下载。生成的 EXE 可单独复制到其他 Windows 10/11 x64 电脑运行。
+构建过程不调用 Python、npm、NuGet 或外部下载。构建脚本、测试和图标生成器只用于源码开发，最终用户不需要运行它们。单个成品 EXE 可复制到其他 Windows 10/11 x64 电脑运行。
 
 ### 运行测试
 
@@ -133,7 +142,6 @@ start_wechat_tray/
 ├─ assets/app.ico                   仓库自带的多尺寸图标
 ├─ .github/workflows/build.yml      Windows 构建、产物上传与标签发布
 ├─ build.ps1
-├─ run.vbs
 ├─ LICENSE
 └─ README.md
 ```
@@ -148,8 +156,10 @@ start_wechat_tray/
 
 2026-12-28 在 Windows 11 24H2 x64（内部版本 10.0.26100）上验证了以下内容。
 
-- Windows PowerShell 5.1 运行 `build.ps1` 成功，生成 x64 单文件 `StartWechatTray.exe`。
+- Windows PowerShell 5.1 运行 `build.ps1` 成功，生成 x64 单程序 `截图隐藏取消程序.exe`。
 - 8 项冒烟测试全部通过，包含参数解析、路径校验、显式路径启动替身、已运行状态保护、托盘菜单和退出清理。
+- 成品目录只有一个可执行文件，程序文件版本为 `1.0.1.0`，窗口标题与托盘提示为“截图隐藏取消程序”。
+- GitHub Actions 对单独发布的 EXE 重新计算 SHA-256，与随附校验文件一致后才上传发布。
 - 本机已安装的微信注册版本为 4.1.13.7，并且已有 5 个 `Weixin.exe` 进程。运行成品后这 5 个 PID 前后完全一致。
 - 重复运行成品时，第二个实例立即以退出码 0 结束，第一个实例继续驻留。
 - 向第一个实例的消息线程发送正常退出消息后，进程以退出码 0 结束。

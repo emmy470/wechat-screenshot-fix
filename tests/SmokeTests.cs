@@ -61,6 +61,7 @@ namespace StartWechatTray.Tests
             Assert(StartupOptions.TryParse(new string[] { "--wechat", path }, out options, out error), error);
             Assert(options.ExplicitWeixinPath == path, "Path was not preserved.");
             Assert(!options.HelpRequested, "Help should not be requested.");
+            Assert(StartupOptions.Usage.Contains("截图隐藏取消程序.exe"), "Usage does not show the product executable name.");
         }
 
         private static void TestParseEqualsValue()
@@ -177,6 +178,7 @@ namespace StartWechatTray.Tests
             FakeLauncher launcher = new FakeLauncher();
             TrayApplicationContext context = new TrayApplicationContext(launcher);
             Assert(context.IsTrayVisible, "Tray icon should be visible.");
+            Assert(context.ApplicationTitle == "截图隐藏取消程序", "Application title differs.");
             Assert(context.LaunchMenuText == "启动微信", "Launch menu label differs.");
             Assert(context.ExitMenuText == "退出", "Exit menu label differs.");
 

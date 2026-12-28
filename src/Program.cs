@@ -15,7 +15,7 @@ namespace StartWechatTray
             {
                 MessageBox.Show(
                     error + "\r\n\r\n" + StartupOptions.Usage,
-                    "微信托盘启动器",
+                    "截图隐藏取消程序",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Information);
                 return 2;
@@ -25,7 +25,7 @@ namespace StartWechatTray
             {
                 MessageBox.Show(
                     StartupOptions.Usage,
-                    "微信托盘启动器",
+                    "截图隐藏取消程序",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Information);
                 return 0;
@@ -34,7 +34,7 @@ namespace StartWechatTray
             bool createdNew;
             using (Mutex instanceMutex = new Mutex(
                 true,
-                @"Local\StartWechatTray.SingleInstance",
+                @"Local\JietuYincangQuxiaoChengxu.SingleInstance",
                 out createdNew))
             {
                 if (!createdNew)

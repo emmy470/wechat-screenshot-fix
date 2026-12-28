@@ -6,7 +6,7 @@ namespace StartWechatTray
 {
     internal sealed class TrayApplicationContext : ApplicationContext
     {
-        private const string AppTitle = "微信托盘启动器";
+        private const string AppTitle = "截图隐藏取消程序";
         private readonly IWeixinLauncher launcher;
         private readonly NotifyIcon notifyIcon;
         private readonly ContextMenuStrip trayMenu;
@@ -55,6 +55,11 @@ namespace StartWechatTray
         internal string LaunchMenuText
         {
             get { return launchItem.Text; }
+        }
+
+        internal string ApplicationTitle
+        {
+            get { return AppTitle; }
         }
 
         internal string ExitMenuText
