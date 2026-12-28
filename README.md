@@ -12,7 +12,7 @@
 
 ## 功能
 
-- **单程序运行**：成品只有 `截图隐藏取消程序.exe`，一次双击同时完成环境启动和托盘驻留，不需要搭配 VBS、批处理或其他运行组件。
+- **单程序运行**：本地构建成品只有 `截图隐藏取消程序.exe`，一次双击同时完成环境启动和托盘驻留，不需要搭配 VBS、批处理或其他运行组件。GitHub Release 使用拼音文件名 `JietuYincangQuxiaoChengxu.exe`，程序内部的产品名、窗口标题和托盘提示仍为“截图隐藏取消程序”。
 - **免 Python 运行**：不需要安装 Python、Node.js、Visual Studio 或 .NET SDK。
 - **手动启动**：双击 EXE 即可，不弹出控制台窗口。
 - **识别已运行的微信**：发现 `Weixin.exe` 进程已存在时直接复用现有实例，不重复拉起进程。
@@ -27,19 +27,19 @@
 
 ### 下载单程序
 
-从本仓库的 [Releases](https://github.com/emmy470/start_wechat_tray/releases) 下载最新的 `截图隐藏取消程序.exe`，保存后直接双击运行，不需要解压或安装。
+从本仓库的 [Releases](https://github.com/emmy470/start_wechat_tray/releases) 下载最新的 `JietuYincangQuxiaoChengxu.exe`。这是同一个中文程序的发布文件名，保存后直接双击运行，不需要解压或安装。
 
 | 发布资源 | 用途 |
 | --- | --- |
-| `截图隐藏取消程序.exe` | 唯一运行程序，可放到任意本地目录、固定到开始菜单或创建快捷方式 |
-| `截图隐藏取消程序.exe.sha256` | 可选的完整性校验文本，供下载后核对，不需要运行 |
+| `JietuYincangQuxiaoChengxu.exe` | 唯一运行程序，文件描述与界面名称为“截图隐藏取消程序”，可放到任意本地目录、固定到开始菜单或创建快捷方式 |
+| `JietuYincangQuxiaoChengxu.exe.sha256` | 可选的完整性校验文本，供下载后核对，不需要运行 |
 
 程序尚未进行代码签名，下载后 Windows 可能显示“未知发布者”。可在确认 SHA-256 一致后选择继续运行，或按下方步骤从源码自行构建。
 
 在 PowerShell 中核对下载文件：
 
 ```powershell
-$file = '.\截图隐藏取消程序.exe'
+$file = '.\JietuYincangQuxiaoChengxu.exe'
 $expected = (Get-Content -Raw -Encoding UTF8 -LiteralPath ($file + '.sha256')).Split()[0]
 (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant() -eq $expected
 ```

@@ -23,6 +23,32 @@ jobs:
         shell: powershell
         run: .\build.ps1
 
+      - name: Prepare standalone release asset
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $source = @(Get-ChildItem -LiteralPath 'dist' -Filter '*.exe' -File)
+          if ($source.Count -ne 1) {
+              throw "Expected one built executable, found $($source.Count)."
+          }
+          $releaseName = 'JietuYincangQuxiaoChengxu.exe'
+          $target = Join-Path 'dist' $releaseName
+          $oldChecksum = $source[0].FullName + '.sha256'
+          if ($source[0].FullName -ne (Join-Path (Get-Location) $target)) {
+              Move-Item -LiteralPath $source[0].FullName -Destination $target
+              if (Test-Path -LiteralPath $oldChecksum) {
+                  Remove-Item -LiteralPath $oldChecksum -Force
+              }
+          }
+          $hash = (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLowerInvariant()
+          $checksumText = $hash + '  ' + $releaseName + "`n"
+          [System.IO.File]::WriteAllText(
+              (Join-Path (Get-Location) ($target + '.sha256')),
+              $checksumText,
+              (New-Object System.Text.UTF8Encoding($false))
+          )
+          Write-Host "Prepared release asset: $releaseName"
+
       - name: Verify standalone executable and checksum
         shell: powershell
         run: |
@@ -33,6 +59,10 @@ jobs:
           }
           $executable = $executables[0]
           $checksumPath = $executable.FullName + '.sha256'
+          $checksums = @(Get-ChildItem -LiteralPath 'dist' -Filter '*.sha256' -File)
+          if ($checksums.Count -ne 1 -or $checksums[0].FullName -ne $checksumPath) {
+              throw 'Expected exactly one matching checksum file.'
+          }
           $recorded = (Get-Content -Raw -Encoding UTF8 -LiteralPath $checksumPath).Trim()
           $parts = $recorded -split '\s+', 2
           $actual = (Get-FileHash -LiteralPath $executable.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -59,7 +89,8 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $tag = $env:GITHUB_REF_NAME
           $executable = Get-ChildItem -LiteralPath 'dist' -Filter '*.exe' -File | Select-Object -First 1
-          $productName = $executable.BaseName
+          $productCodePoints = @(0x622A, 0x56FE, 0x9690, 0x85CF, 0x53D6, 0x6D88, 0x7A0B, 0x5E8F)
+          $productName = -join ($productCodePoints | ForEach-Object { [char]$_ })
           $assets = $executable.FullName, ($executable.FullName + '.sha256')
           $ErrorActionPreference = 'SilentlyContinue'
           & gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
