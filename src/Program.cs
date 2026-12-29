@@ -29,7 +29,7 @@ namespace StartWechatTray
             }
 
             bool createdNew;
-            using (var instanceMutex = new Mutex(false, @"Local\JietuYincangQuxiaoChengxu.SingleInstance", out createdNew))
+            using (var instanceMutex = new Mutex(false, @"Local\WeChatShotFix.SingleInstance", out createdNew))
             {
                 if (!createdNew)
                 {

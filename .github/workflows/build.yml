@@ -26,7 +26,7 @@ jobs:
         shell: powershell
         run: |
           $files = @(Get-ChildItem -LiteralPath dist -File)
-          $executable = Get-Item -LiteralPath 'dist\JietuYincangQuxiaoChengxu.exe'
+          $executable = Get-Item -LiteralPath 'dist\WeChatShotFix.exe'
           $checksum = Get-Content -Raw -Encoding UTF8 -LiteralPath ($executable.FullName + '.sha256')
           $hash = (Get-FileHash -LiteralPath $executable.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($files.Count -ne 2 -or $checksum.Trim() -cne ($hash + '  ' + $executable.Name)) {
@@ -60,7 +60,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           $tag = $env:GITHUB_REF_NAME
-          $executable = Get-Item -LiteralPath 'dist\JietuYincangQuxiaoChengxu.exe'
+          $executable = Get-Item -LiteralPath 'dist\WeChatShotFix.exe'
           $assets = $executable.FullName, ($executable.FullName + '.sha256')
           $title = $executable.VersionInfo.ProductName + ' ' + $tag
           gh release view $tag --json tagName 2>$null | Out-Null

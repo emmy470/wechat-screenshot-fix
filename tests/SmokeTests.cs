@@ -240,7 +240,7 @@ namespace StartWechatTray.Tests
                 ContextMenuStrip menu = tray.ContextMenuStrip;
                 ToolStripItem launch = menu.Items[0];
                 ToolStripItem exit = menu.Items[menu.Items.Count - 1];
-                Assert(tray.Visible && tray.Text == "截图隐藏取消程序", "Unexpected tray icon or title.");
+                Assert(tray.Visible && tray.Text == "微信截图修复", "Unexpected tray icon or title.");
                 Assert(launch.Text == "启动微信" && exit.Text == "退出", "Unexpected menu entries.");
                 Assert(menu.Items[1].Text == "关于与免责声明", "Missing disclaimer.");
 

@@ -23,7 +23,7 @@ $sourceFiles = Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'src') -Filte
     Sort-Object Name | ForEach-Object { $_.FullName }
 $outputDirectory = Join-Path $PSScriptRoot 'dist'
 $staging = Join-Path $outputDirectory ('.build-' + [Guid]::NewGuid().ToString('N'))
-$binary = Join-Path $staging 'JietuYincangQuxiaoChengxu.exe'
+$binary = Join-Path $staging 'WeChatShotFix.exe'
 $compilerArguments = @(
     '/nologo', '/target:winexe', '/platform:x64', '/optimize+', '/warnaserror+', '/codepage:65001',
     ('/win32icon:' + $iconPath),
