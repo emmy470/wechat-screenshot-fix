@@ -8,8 +8,10 @@ namespace StartWechatTray
     internal sealed class TrayApplicationContext : ApplicationContext
     {
         private readonly IWeixinLauncher launcher;
+        private readonly WdaCaptureFix captureFix;
         private readonly ContextMenuStrip trayMenu;
         private readonly ToolStripMenuItem launchItem;
+        private readonly ToolStripMenuItem autoFixItem;
         private readonly Icon ownedIcon;
         private bool disposed;
 
@@ -21,11 +23,20 @@ namespace StartWechatTray
             }
 
             this.launcher = launcher;
+            captureFix = new WdaCaptureFix();
             ownedIcon = TrayIconFactory.Create();
             launchItem = new ToolStripMenuItem("启动微信", null, LaunchItemClick);
+            autoFixItem = new ToolStripMenuItem("自动清除截图隐藏", null, AutoFixItemClick)
+            {
+                Checked = true,
+                CheckOnClick = false
+            };
             trayMenu = new ContextMenuStrip();
             trayMenu.Items.Add(launchItem);
             trayMenu.Items.Add("关于与免责声明", null, ShowAbout);
+            trayMenu.Items.Add(new ToolStripSeparator());
+            trayMenu.Items.Add(autoFixItem);
+            trayMenu.Items.Add("立即清除一次", null, FixNowItemClick);
             trayMenu.Items.Add(new ToolStripSeparator());
             trayMenu.Items.Add("退出", null, ExitItemClick);
             trayMenu.Opening += TrayMenuOpening;
@@ -37,6 +48,7 @@ namespace StartWechatTray
                 ContextMenuStrip = trayMenu,
                 Visible = true
             };
+            captureFix.Start();
         }
 
         internal NotifyIcon TrayIcon { get; private set; }
@@ -71,11 +83,26 @@ namespace StartWechatTray
             }
         }
 
+        private void AutoFixItemClick(object sender, EventArgs args)
+        {
+            autoFixItem.Checked = !autoFixItem.Checked;
+            captureFix.Enabled = autoFixItem.Checked;
+        }
+
+        private void FixNowItemClick(object sender, EventArgs args)
+        {
+            int count = captureFix.ClearOnce();
+            string message = count > 0
+                ? "已清除 " + count + " 个微信窗口的截图隐藏。"
+                : "当前没有需要清除的微信窗口。";
+            TrayIcon.ShowBalloonTip(2500, Application.ProductName, message, ToolTipIcon.Info);
+        }
+
         private static void ShowAbout(object sender, EventArgs args)
         {
             string message = Application.ProductName + "  v" + Application.ProductVersion + "\r\n" +
-                "第三方开源工具，功能限于启动微信和管理托盘。窗口能否出现在截图中由 Windows 和微信决定。\r\n\r\n" +
-                "请在获得授权的设备和账号上使用，遵守适用法律和微信服务协议，尊重他人隐私。\r\n\r\n" +
+                "第三方开源工具：自动或手动清除微信窗口的截图排除标志（WDA_EXCLUDEFROMCAPTURE），并支持启动微信和管理托盘。\r\n\r\n" +
+                "请在获得授权的设备和账号上使用，仅用于截取本人聊天内容；绕过微信防护策略存在触发风控的风险，请自行评估并遵守微信服务协议。\r\n\r\n" +
                 "软件按原样提供。系统或微信更新可能影响兼容性。在适用法律允许的范围内，作者及版权人依 MIT 许可证免于承担担保和赔偿责任。\r\n\r\n" +
                 "MIT License  © 2026 Kingsley";
             MessageBox.Show(message, "关于与免责声明", MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -92,6 +119,7 @@ namespace StartWechatTray
             if (disposing && !disposed)
             {
                 disposed = true;
+                captureFix.Dispose();
                 TrayIcon.Visible = false;
                 TrayIcon.Dispose();
                 trayMenu.Dispose();

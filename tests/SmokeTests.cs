@@ -48,6 +48,7 @@ namespace StartWechatTray.Tests
             Run("retry after an unavailable process list", TestUnavailableStatus);
             Run("create tray icon", TestTrayIcon);
             Run("tray menu disables duplicate launches and offers the disclaimer", TestTrayLifecycle);
+            Run("filter Qt windows and build capture-fix payload", TestCaptureFixPayload);
 
             Console.WriteLine();
             Console.WriteLine(failureCount == 0
@@ -260,6 +261,26 @@ namespace StartWechatTray.Tests
                 exit.PerformClick();
                 Assert(exited && !tray.Visible, "Exit did not stop the context and hide the icon.");
             }
+        }
+
+        private static void TestCaptureFixPayload()
+        {
+            Assert(WdaCaptureFix.IsTargetWindowClass("Qt51514QWindowIcon"), "Main window class rejected.");
+            Assert(WdaCaptureFix.IsTargetWindowClass("Qt51519QWindowIcon"), "Chat window class rejected.");
+            Assert(!WdaCaptureFix.IsTargetWindowClass("Chrome_WidgetWin_1"), "Non-Qt window accepted.");
+            Assert(!WdaCaptureFix.IsTargetWindowClass(null), "Null class accepted.");
+            Assert(!WdaCaptureFix.IsTargetWindowClass("Base_PowerMessageWindow"), "Message window accepted.");
+
+            IntPtr function = new IntPtr(0x1122334455667788L);
+            byte[] payload = WdaCaptureFix.BuildPayload(function);
+            Assert(payload.Length == 23, "Unexpected payload length.");
+            Assert(payload[0] == 0x48 && payload[1] == 0xB8, "mov rax opcode missing.");
+            for (int i = 0; i < 8; i++)
+            {
+                byte expected = (byte)((0x1122334455667788L >> (8 * i)) & 0xFF);
+                Assert(payload[2 + i] == expected, "Function address byte mismatch at " + i);
+            }
+            Assert(payload[payload.Length - 1] == 0xC3, "ret instruction missing.");
         }
 
         private static void Run(string name, Action test)
