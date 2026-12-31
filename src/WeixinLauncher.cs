@@ -45,11 +45,13 @@ namespace StartWechatTray
     {
         private readonly string explicitPath;
         private readonly Func<bool> runningProbe;
+        private readonly WeixinSettings settings;
 
-        internal WeixinLauncher(string explicitPath, Func<bool> runningProbe = null)
+        internal WeixinLauncher(string explicitPath, Func<bool> runningProbe = null, WeixinSettings settings = null)
         {
             this.explicitPath = explicitPath;
             this.runningProbe = runningProbe ?? IsRunningInCurrentSession;
+            this.settings = settings;
         }
 
         private static bool IsRunningInCurrentSession()
@@ -116,21 +118,34 @@ namespace StartWechatTray
                 return existing;
             }
 
-            string executablePath = explicitPath == null
+            // Precedence: --wechat or environment variable (folded into explicitPath by
+            // StartupOptions), then the path saved from the tray menu, then auto-detection.
+            string configuredPath = explicitPath;
+            bool fromSettings = false;
+            if (configuredPath == null && settings != null)
+            {
+                configuredPath = settings.LoadWeixinPath();
+                fromSettings = configuredPath != null;
+            }
+
+            string executablePath = configuredPath == null
                 ? WeixinLocator.Find()
-                : WeixinLocator.ResolveFile(explicitPath);
+                : WeixinLocator.ResolveFile(configuredPath);
 
             if (executablePath == null)
             {
-                if (explicitPath != null)
+                if (configuredPath != null)
                 {
+                    string guidance = fromSettings
+                        ? "请在托盘菜单「设置微信路径...」中重新选择 Weixin.exe。"
+                        : "请检查 --wechat 参数或环境变量，或在托盘菜单「设置微信路径...」中重新选择。";
                     return new LaunchResult(LaunchOutcome.InvalidPath,
-                        "指定的微信路径无效。\r\n" + explicitPath +
-                        "\r\n\r\n请确认文件名为 Weixin.exe。更改启动参数或环境变量后，请先退出托盘程序再重新运行。");
+                        "指定的微信路径无效。\r\n" + configuredPath +
+                        "\r\n\r\n请确认文件名为 Weixin.exe。" + guidance);
                 }
 
                 return new LaunchResult(LaunchOutcome.NotFound,
-                    "未找到微信。请安装微信后从托盘重试，或退出托盘程序后使用 --wechat 指定 Weixin.exe 的完整路径。");
+                    "未找到微信。请安装微信后从托盘重试，或在托盘菜单「设置微信路径...」中选择 Weixin.exe，或使用 --wechat 指定 Weixin.exe 的完整路径。");
             }
 
             return CheckRunning() ?? Start(executablePath);

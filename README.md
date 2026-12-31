@@ -15,6 +15,8 @@
 | 菜单 | 操作 |
 | --- | --- |
 | 启动微信 | 每次打开菜单时刷新状态。微信运行时此项变灰，退出微信后再次打开菜单即可启动。 |
+| 设置微信路径... | 打开文件选择框，选择本机的 `Weixin.exe` 并保存到 `%APPDATA%\WeChatShotFix\settings.ini`。命令行参数和环境变量优先于此设置。 |
+| 恢复自动查找 | 清除已保存的微信路径，恢复自动查找。未保存路径时此项不可用。 |
 | 自动清除截图隐藏 | 默认勾选。勾选时每 0.5 秒自动巡检并清除微信窗口的截图排除标志；取消勾选后停止后台巡检。 |
 | 立即清除一次 | 立即对当前存在的微信窗口执行一次清除（含新拉出的独立聊天窗口），并弹出结果提示。 |
 | 关于与免责声明 | 在本机查看版本号、功能范围、使用责任及许可信息。 |
@@ -34,24 +36,25 @@
 
 1. 命令行参数 `--wechat`，支持空格或等号传值。
 2. 环境变量 `START_WECHAT_TRAY_WEIXIN`，空白值视为未设置。
-3. Windows 的 `App Paths\Weixin.exe` 和微信的 `Software\Tencent\Weixin\InstallPath` 注册信息。
-4. 卸载信息中的 `DisplayIcon`、微信安装目录 `InstallLocation`，以及系统和用户目录下的 `Tencent\Weixin`。
+3. 托盘菜单「设置微信路径...」保存的路径，存放在 `%APPDATA%\WeChatShotFix\settings.ini`。
+4. Windows 的 `App Paths\Weixin.exe` 和微信的 `Software\Tencent\Weixin\InstallPath` 注册信息。
+5. 卸载信息中的 `DisplayIcon`、微信安装目录 `InstallLocation`，以及系统和用户目录下的 `Tencent\Weixin`。
 
-命令行和环境变量需指向实际的 `Weixin.exe`。显式指定的路径无效时，程序会提示修正。更改参数或环境变量前，请先从托盘退出原实例。
+命令行、环境变量和托盘菜单保存的路径都需指向实际的 `Weixin.exe`。指定或保存的路径无效时，程序会提示修正；命令行参数和环境变量优先于托盘菜单保存的路径。更改命令行参数或环境变量后，请先从托盘退出原实例；通过托盘菜单修改的路径在下一次启动微信时生效。
 
-在下载目录打开 PowerShell，按需选用下列命令。示例路径请换成本机的微信安装路径。
+在下载目录打开 PowerShell，按需选用下列命令。示例路径按微信默认安装位置给出，实际路径请以本机安装位置为准。
 
 ```powershell
 .\WeChatShotFix.exe --help
-.\WeChatShotFix.exe --wechat 'D:\Apps\Tencent\Weixin\Weixin.exe'
+.\WeChatShotFix.exe --wechat 'C:\Program Files\Tencent\Weixin\Weixin.exe'
 ```
 
-如需为以后双击启动指定路径，可设置当前用户的环境变量，并在新的登录会话中启动程序。
+如需为以后双击启动指定路径，也可直接使用托盘菜单「设置微信路径...」，或设置当前用户的环境变量并在新的登录会话中启动程序。
 
 ```powershell
 [Environment]::SetEnvironmentVariable(
     'START_WECHAT_TRAY_WEIXIN',
-    'D:\Apps\Tencent\Weixin\Weixin.exe',
+    'C:\Program Files\Tencent\Weixin\Weixin.exe',
     'User'
 )
 ```

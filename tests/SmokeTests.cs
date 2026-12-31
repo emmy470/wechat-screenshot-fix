@@ -48,6 +48,8 @@ namespace StartWechatTray.Tests
             Run("retry after an unavailable process list", TestUnavailableStatus);
             Run("create tray icon", TestTrayIcon);
             Run("tray menu disables duplicate launches and offers the disclaimer", TestTrayLifecycle);
+            Run("persist and clear the Weixin path setting", TestSettingsPersistence);
+            Run("prefer command line over the saved Weixin path", TestSettingsPrecedence);
             Run("filter Qt windows and build capture-fix payload", TestCaptureFixPayload);
 
             Console.WriteLine();
@@ -61,7 +63,7 @@ namespace StartWechatTray.Tests
         {
             StartupOptions options;
             string error;
-            string path = @"D:\Apps With Spaces\Weixin\Weixin.exe";
+            string path = @"C:\Program Files\Custom Weixin\Weixin.exe";
             Assert(StartupOptions.TryParse(new string[] { "--wechat", path }, out options, out error), error);
             Assert(options.ExplicitWeixinPath == path, "Path was not preserved.");
             Assert(!options.HelpRequested, "Help should not be requested.");
@@ -71,7 +73,7 @@ namespace StartWechatTray.Tests
         {
             StartupOptions options;
             string error;
-            string path = @"C:\Apps\Weixin\Weixin.exe";
+            string path = @"C:\Program Files\Tencent\Weixin\Weixin.exe";
             Assert(StartupOptions.TryParse(new string[] { "--wechat=" + path }, out options, out error), error);
             Assert(options.ExplicitWeixinPath == path, "Path was not preserved.");
         }
@@ -86,7 +88,7 @@ namespace StartWechatTray.Tests
             Assert(!StartupOptions.TryParse(new string[] { "--wechat=" }, out options, out error), "Empty value accepted.");
             Assert(!StartupOptions.TryParse(new string[] { "--unknown" }, out options, out error), "Unknown option accepted.");
             Assert(!StartupOptions.TryParse(
-                new string[] { "--wechat", @"C:\A\Weixin.exe", "--wechat", @"C:\B\Weixin.exe" },
+                new string[] { "--wechat", @"C:\WeixinA\Weixin.exe", "--wechat", @"C:\WeixinB\Weixin.exe" },
                 out options,
                 out error), "Duplicate option accepted.");
         }
@@ -101,6 +103,9 @@ namespace StartWechatTray.Tests
             }
 
             Assert(StartupOptions.Usage.Contains(Path.GetFileName(Application.ExecutablePath)), "Wrong executable in help.");
+            Assert(StartupOptions.Usage.Contains("设置微信路径"), "Help does not mention the tray path setting.");
+            Assert(StartupOptions.Usage.Contains(@"C:\Program Files\Tencent\Weixin\Weixin.exe"), "Help does not show the generic example path.");
+            Assert(!StartupOptions.Usage.Contains(@"\Apps\"), "Help still uses a machine-specific example path.");
         }
 
         private static void TestEnvironmentOverride()
@@ -233,33 +238,138 @@ namespace StartWechatTray.Tests
         private static void TestTrayLifecycle()
         {
             Application.EnableVisualStyles();
-            var launcher = new FakeLauncher { Running = true };
-            using (var context = new TrayApplicationContext(launcher))
+            string directory = Path.Combine(Path.GetTempPath(), "WeChatShotFixTests-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            try
             {
-                NotifyIcon tray = context.TrayIcon;
-                ContextMenuStrip menu = tray.ContextMenuStrip;
-                ToolStripItem launch = menu.Items[0];
-                ToolStripItem exit = menu.Items[menu.Items.Count - 1];
-                Assert(tray.Visible && tray.Text == "微信截图修复", "Unexpected tray icon or title.");
-                Assert(launch.Text == "启动微信" && exit.Text == "退出", "Unexpected menu entries.");
-                Assert(menu.Items[1].Text == "关于与免责声明", "Missing disclaimer.");
+                var settings = new WeixinSettings(Path.Combine(directory, "settings.ini"));
+                var launcher = new FakeLauncher { Running = true };
+                using (var context = new TrayApplicationContext(launcher, settings))
+                {
+                    NotifyIcon tray = context.TrayIcon;
+                    ContextMenuStrip menu = tray.ContextMenuStrip;
+                    ToolStripItem launch = FindItem(menu, "启动微信");
+                    ToolStripItem settingsItem = FindItem(menu, "设置微信路径...");
+                    ToolStripItem clearSettings = FindItem(menu, "恢复自动查找");
+                    ToolStripItem about = FindItem(menu, "关于与免责声明");
+                    ToolStripItem exit = menu.Items[menu.Items.Count - 1];
+                    Assert(tray.Visible && tray.Text == "微信截图修复", "Unexpected tray icon or title.");
+                    Assert(launch != null && exit.Text == "退出" && about != null, "Unexpected menu entries.");
+                    Assert(settingsItem != null && clearSettings != null, "Missing path setting entries.");
+                    Assert(!clearSettings.Enabled, "Reset entry must be disabled without a saved path.");
 
-                context.LaunchAtStartup();
-                Assert(!launch.Enabled, "Launch must be disabled while Weixin runs.");
-                launch.PerformClick();
-                Assert(launcher.LaunchCalls == 1, "A disabled menu item started Weixin.");
+                    context.LaunchAtStartup();
+                    Assert(!launch.Enabled, "Launch must be disabled while Weixin runs.");
+                    launch.PerformClick();
+                    Assert(launcher.LaunchCalls == 1, "A disabled menu item started Weixin.");
 
-                launcher.Running = false;
-                menu.Opening += (sender, args) => args.Cancel = true;
-                menu.Show(Point.Empty);
-                Assert(launch.Enabled, "Menu failed to refresh after Weixin exited.");
-                launch.PerformClick();
-                Assert(launcher.Running && launcher.LaunchCalls == 2 && !launch.Enabled, "Launch did not update the menu.");
+                    launcher.Running = false;
+                    menu.Opening += (sender, args) => args.Cancel = true;
+                    menu.Show(Point.Empty);
+                    Assert(launch.Enabled, "Menu failed to refresh after Weixin exited.");
+                    Assert(!clearSettings.Enabled, "Reset entry must stay disabled without a saved path.");
+                    launch.PerformClick();
+                    Assert(launcher.Running && launcher.LaunchCalls == 2 && !launch.Enabled, "Launch did not update the menu.");
 
-                bool exited = false;
-                context.ThreadExit += delegate { exited = true; };
-                exit.PerformClick();
-                Assert(exited && !tray.Visible, "Exit did not stop the context and hide the icon.");
+                    settings.SaveWeixinPath(@"C:\Program Files\Tencent\Weixin\Weixin.exe");
+                    menu.Show(Point.Empty);
+                    Assert(clearSettings.Enabled, "Reset entry must be enabled after saving a path.");
+
+                    bool exited = false;
+                    context.ThreadExit += delegate { exited = true; };
+                    exit.PerformClick();
+                    Assert(exited && !tray.Visible, "Exit did not stop the context and hide the icon.");
+                }
+            }
+            finally
+            {
+                if (Directory.Exists(directory))
+                {
+                    Directory.Delete(directory, true);
+                }
+            }
+        }
+
+        private static ToolStripItem FindItem(ContextMenuStrip menu, string text)
+        {
+            foreach (ToolStripItem item in menu.Items)
+            {
+                if (item.Text == text)
+                {
+                    return item;
+                }
+            }
+
+            return null;
+        }
+
+        private static void TestSettingsPersistence()
+        {
+            string directory = Path.Combine(Path.GetTempPath(), "WeChatShotFixTests-" + Guid.NewGuid().ToString("N"));
+            string filePath = Path.Combine(directory, "nested", "settings.ini");
+            try
+            {
+                var settings = new WeixinSettings(filePath);
+                Assert(settings.LoadWeixinPath() == null, "Missing settings file returned a path.");
+                string first = @"C:\Program Files\Tencent\Weixin\Weixin.exe";
+                settings.SaveWeixinPath(first);
+                Assert(settings.LoadWeixinPath() == first, "Saved path was not read back.");
+                string second = @"D:\Program Files\Weixin\Weixin.exe";
+                settings.SaveWeixinPath(second);
+                Assert(settings.LoadWeixinPath() == second, "Saved path was not overwritten.");
+                File.WriteAllText(filePath, "WeixinPath=\"C:\\Quoted\\Weixin.exe\"" + Environment.NewLine);
+                Assert(settings.LoadWeixinPath() == @"C:\Quoted\Weixin.exe", "Quoted setting was not normalized.");
+                File.WriteAllText(filePath, "WeixinPath=" + Environment.NewLine);
+                Assert(settings.LoadWeixinPath() == null, "Empty setting returned a path.");
+                settings.ClearWeixinPath();
+                Assert(settings.LoadWeixinPath() == null && !File.Exists(filePath), "Setting file was not removed.");
+                settings.ClearWeixinPath();
+            }
+            finally
+            {
+                if (Directory.Exists(directory))
+                {
+                    Directory.Delete(directory, true);
+                }
+            }
+        }
+
+        private static void TestSettingsPrecedence()
+        {
+            string testDirectory = AppDomain.CurrentDomain.BaseDirectory;
+            string fakeExecutable = Path.Combine(testDirectory, "Weixin.exe");
+            string marker = Path.Combine(testDirectory, "fake-weixin-launched.marker");
+            string directory = Path.Combine(Path.GetTempPath(), "WeChatShotFixTests-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            try
+            {
+                var settings = new WeixinSettings(Path.Combine(directory, "settings.ini"));
+                File.Delete(marker);
+                settings.SaveWeixinPath(fakeExecutable);
+                LaunchResult saved = new WeixinLauncher(null, () => false, settings).Launch();
+                Assert(saved.Outcome == LaunchOutcome.Started, "Saved path was not used: " + saved.Outcome + ": " + saved.ErrorMessage);
+                DateTime deadline = DateTime.UtcNow.AddSeconds(5);
+                while (!File.Exists(marker) && DateTime.UtcNow < deadline)
+                {
+                    System.Threading.Thread.Sleep(50);
+                }
+
+                Assert(File.Exists(marker), "Fake Weixin.exe from the saved path did not run.");
+
+                settings.SaveWeixinPath(Path.Combine(testDirectory, "missing.exe"));
+                LaunchResult invalid = new WeixinLauncher(null, () => false, settings).Launch();
+                Assert(invalid.Outcome == LaunchOutcome.InvalidPath, "Invalid saved path should be rejected.");
+
+                settings.SaveWeixinPath(fakeExecutable);
+                LaunchResult explicitWins = new WeixinLauncher(Path.Combine(testDirectory, "missing.exe"), () => false, settings).Launch();
+                Assert(explicitWins.Outcome == LaunchOutcome.InvalidPath, "Command line path must win over the saved path.");
+            }
+            finally
+            {
+                if (Directory.Exists(directory))
+                {
+                    Directory.Delete(directory, true);
+                }
             }
         }
 

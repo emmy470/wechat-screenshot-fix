@@ -11,10 +11,11 @@ namespace StartWechatTray
             get
             {
                 string executable = AppDomain.CurrentDomain.FriendlyName;
-                return "双击程序可自动查找并启动微信。指定路径时，在程序目录中打开 PowerShell 并运行\r\n\r\n" +
-                    "  & \".\\" + executable + "\" --wechat \"D:\\Apps\\Weixin\\Weixin.exe\"\r\n\r\n" +
+                return "双击程序可自动查找并启动微信。可在托盘菜单「设置微信路径...」中选择 Weixin.exe，也可以手动指定\r\n\r\n" +
+                    "  & \".\\" + executable + "\" --wechat \"C:\\Program Files\\Tencent\\Weixin\\Weixin.exe\"\r\n\r\n" +
                     "也可以通过环境变量 " + PathVariable + " 指定 Weixin.exe。\r\n" +
-                    "更改路径后，请先从托盘退出程序，再重新启动。";
+                    "优先级：--wechat > 环境变量 > 托盘菜单保存的路径 > 自动查找。\r\n" +
+                    "更改命令行参数或环境变量后，请先退出托盘程序再重新启动。";
             }
         }
 

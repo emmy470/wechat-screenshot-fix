@@ -36,8 +36,9 @@ namespace StartWechatTray
                     return 0;
                 }
 
-                var launcher = new WeixinLauncher(options.ExplicitWeixinPath);
-                using (var context = new TrayApplicationContext(launcher))
+                WeixinSettings settings = WeixinSettings.CreateDefault();
+                var launcher = new WeixinLauncher(options.ExplicitWeixinPath, settings: settings);
+                using (var context = new TrayApplicationContext(launcher, settings))
                 {
                     context.LaunchAtStartup();
                     Application.Run(context);
